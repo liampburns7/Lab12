@@ -100,6 +100,8 @@ int main(void)
 
   uint32_t last_encoder_position = 0; // Store the previous encoder position
 
+  char status_data[100];
+
   // Flags
   bool menu_dirty = true;
 
@@ -168,6 +170,7 @@ int main(void)
 
         // Read data from EEPROM
         // Store data for LCD display
+        strcpy(status_data, "READ EEPROM ");
 
         app_state = STATE_DISPLAY_RESULT;
         break;
@@ -177,6 +180,7 @@ int main(void)
 
         // Read current RTC date/time
         // Write values to EEPROM
+        strcpy(status_data, "WRITE EEPROM");
 
         app_state = STATE_DISPLAY_RESULT;
         break;
@@ -184,50 +188,19 @@ int main(void)
 
       case STATE_RTC_SET:
 
-        // if (key_pressed)
-        // {
-        //   switch (rtc_input_state)
-        //   {
-        //     case RTC_INPUT_MONTH:
-        //       // Collect month
-        //       // Advance when complete
-        //       break;
+        // Prompt for RTC values
+        // Write to RTC
+        strcpy(status_data, "WRITE RTC   ");
 
-        //     case RTC_INPUT_DAY:
-        //       // Collect day
-        //       break;
-
-        //     case RTC_INPUT_YEAR:
-        //       // Collect year
-        //       break;
-
-        //     case RTC_INPUT_HOUR:
-        //       // Collect hour
-        //       break;
-
-        //     case RTC_INPUT_MINUTE:
-        //       // Collect minute
-        //       break;
-
-        //     case RTC_INPUT_SECOND:
-        //       // Collect second
-        //       break;
-
-        //     case RTC_INPUT_DONE:
-        //       // Write entered values to RTC
-        //       app_state = STATE_DISPLAY_RESULT;
-        //       break;
-        //   }
-        // }
+        app_state = STATE_DISPLAY_RESULT;
         break;
 
 
       case STATE_DISPLAY_RESULT:
 
-        if (Button_WasPressed(&button1)) {
-          app_state = STATE_MENU;
-          menu_dirty = true;
-        }
+        DrawStringS(30, 150, status_data, RED, WHITE, 2);
+
+        app_state = STATE_MENU;
 
         break;
 
