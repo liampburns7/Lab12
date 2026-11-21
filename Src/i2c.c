@@ -24,70 +24,181 @@ void I2C_init(void)
     I2C1->CR1 |= 0x0001;            // Enable I2C1
 }
 
-uint8_t I2C1_byteWrite(char saddr, char maddr, char data) {
+void I2C1_generateStart(void)
+{
+    I2C1->CR1 |= 0x100;         // Generate start bit
+    while(!(I2C1->SR1 & 1));    // Wait until start flag is set
+}
+
+void I2C1_generateStop(void)
+{
+    I2C1->CR1 |= 0x200;         // Generate stop bit
+}
+
+void I2C1_setACK(void)
+{
+    I2C1->CR1 |= 0x400;         // Enable ACK
+}
+
+void I2C1_clearACK(void)
+{
+    I2C1->CR1 &= ~0x400;        // Disable ACK
+}
+
+void I2C1_clearADDR(void)
+{
+    (void)I2C1->SR1;
+    (void)I2C1->SR2;
+}
+
+void I2C1_sendCtrlByte(uint8_t saddr, uint8_t rw)
+{
+    I2C1->DR = (saddr << 1) | (rw & 1);
+
+    while (!(I2C1->SR1 & 2)); // Wait until addr flag set
+}
+
+void I2C1_sendDataByte(uint8_t data)
+{
+    while(!(I2C1->SR1 & 0x80));     // Wait until data reg empty
+    I2C1->DR = data;                // Transmit data byte
+}
+
+void I2C1_readDataByte(uint8_t *data)
+{
+    while(!(I2C1->SR1 & 0x40));     // Wait until RXNE flag set
+    *data = I2C1->DR;               // Read data from DR
+}
+
+void I2C1_byteWrite(uint8_t saddr, uint8_t maddr, uint8_t data)
+{
+    I2C1_pageWrite(saddr, maddr, &data, 1);
+}
+
+void I2C1_byteRead(uint8_t saddr, uint8_t maddr, uint8_t *data)
+{
+    I2C1_seqRead(saddr, maddr, data, 1);
+}
+
+void I2C1_pageWrite(uint8_t saddr, uint8_t maddr, uint8_t *data, uint16_t length) {
     /* Write information to given memory address on slave
     *
     * Input:
     *   saddr - slave address
     *   maddr - memory address
     *   data  - write data
+    *   length - number of bytes to write
     * Return:
     *   0 when done
     */
-    volatile int tmp;
 
     while(I2C1->SR2 & 2);       // Wait until bus not busy
 
-    I2C1->CR1 |= 0x100;         // Generate start bit
-    while(!(I2C1->SR1 & 1));    // Wait until start flag is set
+    I2C1_generateStart();
 
-    I2C1->DR = saddr << 1;      // Txmit slave address
-    while(!(I2C1->SR1 & 2));    // Wait until addr flag set
-    tmp = I2C1->SR2;            // Clear addr flag
+    I2C1_sendCtrlByte(saddr, 0); // Send slave address with write bit
+    I2C1_clearADDR();              // Clear addr flag
 
-    while(!(I2C1->SR1 & 0x80)); // Wait until data reg empty
-    I2C1->DR = maddr;           // Send memory address
+    I2C1_sendDataByte(maddr);     // Send memory address
 
-    while(!(I2C1->SR1 & 0x80)); // Wait until data reg empty
-    I2C1->DR = data;            // Send data
+    for (uint16_t i = 0; i < length; i++) {
+        I2C1_sendDataByte(data[i]);      // Send data
+    }
 
-    while(!(I2C1->SR1 & 4));    // Wait until data reg empty
-    I2C1->CR1 |= 0x200;         // Generate stop
+    while(!(I2C1->SR1 & 4));    // Wait until BTF flag set
 
-    return 0;
+    I2C1_generateStop();
 }
 
-uint8_t I2C1_byteRead(char saddr, char maddr, char *data)
-{
-    volatile int tmp;
+void I2C1_seqRead(uint8_t saddr, uint8_t maddr, uint8_t *data, uint16_t length) {
+    /* Read information from given memory address on slave
+    *
+    * Input:
+    *   saddr - slave address
+    *   maddr - memory address
+    *   data  - buffer to store read data
+    *   length - number of bytes to read
+    * Return:
+    *   0 when done
+    */
+
+    if (length == 0) {
+        return; // No data to read
+    }
 
     while(I2C1->SR2 & 2);       // Wait until bus not busy
 
-    I2C1->CR1 |= 0x100;         // Generate start bit
-    while(!(I2C1->SR1 & 1));    // Wait until start flag is set
+    I2C1_generateStart();   // Generate Start Condition
 
-    I2C1->DR = saddr << 1;      // Txmit slave address
-    while(!(I2C1->SR1 & 2));    // Wait until addr flag set
-    tmp = I2C1->SR2;            // Clear addr flag
+    I2C1_sendCtrlByte(saddr, 0); // Send slave address with write bit
+    I2C1_clearADDR();              // Clear addr flag
 
-    while(!(I2C1->SR1 & 0x80)); // Wait until data reg empty
-    I2C1->DR = maddr;           // Send memory address
+    I2C1_sendDataByte(maddr);           // Send memory address
 
-    while(!(I2C1->SR1 & 0x80)); // Wait until data reg empty
+    while(!(I2C1->SR1 & 4)); // Wait until BTF flag set
 
-    I2C1->CR1 |= 0x100;         // Generate restart
-    while(!(I2C1->SR1 & 1));    // Wait until start flag set
+    I2C1->CR1 &= ~0x800; // Clear POS bit for ACK/NACK control
+    I2C1_setACK();             // Enable ACK for multiple bytes
 
-    I2C1->DR = (saddr << 1) | 1;    // Txmit slave addr and read
-    while(!(I2C1->SR1 & 2));        // Wait until addr flag set
+    I2C1_generateStart();   // Generate Repeated Start Condition
 
-    I2C1->CR1 &= ~0x400;        // DISABLE ack
-    tmp = I2C1->SR2;            // clear addr flag
+    I2C1_sendCtrlByte(saddr, 1); // Send slave address with read bit
 
-    I2C1->CR1 |= 0x200;         // Generate stop after data recv
+    if (length == 1)
+    {
+        I2C1_clearACK();
+        I2C1_clearADDR();
 
-    while(!(I2C1->SR1 & 0x40)); // Wait until RXNE flag set
-    *data = I2C1->DR;           // Read data from DR
+        I2C1_generateStop();
 
-    return 0;
+        I2C1_readDataByte(&data[0]);
+    }
+
+    // Case 2: Two-byte reception
+    else if (length == 2)
+    {
+        I2C1_clearACK();
+        I2C1->CR1 |= 0x800; // Set POS bit for NACK on second byte
+
+        I2C1_clearADDR();
+
+        while (!(I2C1->SR1 & 4)); // Wait until BTF flag set
+
+        I2C1_generateStop();
+
+        data[0] = I2C1->DR;
+        data[1] = I2C1->DR;
+
+        I2C1->CR1 &= ~0x800; // Clear POS bit after reception
+    }
+
+    // Case 3: Three or more bytes
+    else
+    {
+        I2C1_clearADDR();
+
+        uint16_t i = 0;
+
+        // Read bytes until three remain
+        while ((length - i) > 3)
+        {
+            I2C1_readDataByte(&data[i]);
+            i++;
+        }
+
+        // Three bytes remaining
+        while (!(I2C1->SR1 & 4)); // Wait until BTF flag set
+
+        I2C1_clearACK();
+
+        data[i++] = I2C1->DR;
+
+        // Two bytes remaining
+        while (!(I2C1->SR1 & 4)); // Wait until BTF flag set
+
+        I2C1_generateStop();
+
+        data[i++] = I2C1->DR;
+        data[i++] = I2C1->DR;
+    }
 }

@@ -198,14 +198,6 @@ void Draw_VLine(uint16_t x0, uint16_t length, uint16_t row, uint8_t width, uint1
 /// @param color is color of line.
 void Draw_HLine(uint16_t y0, uint16_t length, uint16_t col, uint8_t width, uint16_t color);
 
-/// @brief Draw a rectangle without filling it.
-/// @param x is start column address.
-/// @param y is start row address.
-/// @param w is width of rectangle.
-/// @param h is height of rectangle.
-/// @param color is color of box.
-void Draw_Box(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t color);
-
 /// @brief Inverts the colors on the display.
 void Invert_Display(void);
 

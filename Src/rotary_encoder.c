@@ -21,16 +21,44 @@ void init_encoder(void) {
 
   /****** Rotary Encoder ******/
 
-  /* Set Mode */
+  /* Set pins to input mode */
   ENCODER_GPIO_PORT->MODER &= ~(0x3 << (ENCODER_PIN_A * 2));
   ENCODER_GPIO_PORT->MODER &= ~(0x3 << (ENCODER_PIN_B * 2));
 
-  /* Set Pull Up */
-  ENCODER_GPIO_PORT->MODER &= ~(0x3 << (ENCODER_PIN_A * 2));
-  ENCODER_GPIO_PORT->MODER &= ~(0x3 << (ENCODER_PIN_B * 2));
-  ENCODER_GPIO_PORT->MODER |= (0x1 << (ENCODER_PIN_A * 2));
-  ENCODER_GPIO_PORT->MODER |= (0x1 << (ENCODER_PIN_B * 2));
+  /* Set pull-ups */
+  ENCODER_GPIO_PORT->PUPDR &= ~(0x3 << (ENCODER_PIN_A * 2));
+  ENCODER_GPIO_PORT->PUPDR &= ~(0x3 << (ENCODER_PIN_B * 2));
+  ENCODER_GPIO_PORT->PUPDR |= (0x1 << (ENCODER_PIN_A * 2));
+  ENCODER_GPIO_PORT->PUPDR |= (0x1 << (ENCODER_PIN_B * 2));
 
+  /* Enable SYSCFG clock */
+  RCC->APB2ENR |= 0x4000;
+
+  /* Route EXTI8 and EXTI9 to GPIOC */
+
+  // EXTI8 and EXTI9 are in EXTICR[2]
+  SYSCFG->EXTICR[2] &= ~(0xFU << 0);    // EXTI8
+  SYSCFG->EXTICR[2] |=  (0x2U << 0);
+
+  SYSCFG->EXTICR[2] &= ~(0xFU << 4);    // EXTI9
+  SYSCFG->EXTICR[2] |=  (0x2U << 4);
+
+  /* Unmask EXTI8 and EXTI9 */
+  EXTI->IMR |= (1U << 8) | (1U << 9);
+
+  /* PC8, PC9 dual edge trigger */
+  EXTI->RTSR |= (1U << 8) | (1U << 9);
+  EXTI->FTSR |= (1U << 8) | (1U << 9);
+
+  /* Clear pending flags */
+  EXTI->PR = (1U << 8) | (1U << 9);
+
+  /* Enable shared EXTI5-9 interrupt in NVIC */
+  NVIC_EnableIRQ(EXTI9_5_IRQn);
+
+  /* Establish the initial encoder state */
+  update_encoder();
+  previous_state = current_state;
 }
 
 

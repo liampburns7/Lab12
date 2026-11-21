@@ -15,15 +15,16 @@ set(MX_Include_Dirs
 )
 
 # STM32CubeMX generated application sources
-set(MX_Application_Src
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../Src/main.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../Src/systick.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../Src/button.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../Src/ili9341.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../Src/spi.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../Src/USART.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../Src/syscalls.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../Src/sysmem.c
+# Automatically include all .c files in Src
+file(GLOB MX_Application_Src CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Src/*.c"
+)
+list(REMOVE_ITEM MX_Application_Src
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Src/system_stm32f4xx.c"
+)
+
+# Include startup assembly
+list(APPEND MX_Application_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../startup_stm32f446xx.s
 )
 

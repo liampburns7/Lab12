@@ -17,7 +17,7 @@
 #define TPL_REG 0x12
 
 #include "stm32f446xx.h"
-#include "i2c.h"
+#include "I2C.h"
 
 typedef struct {
     uint8_t seconds;
