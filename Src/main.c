@@ -14,6 +14,7 @@
 
 /******************** INCLUDES ********************/
 
+#include "I2C.h"
 #include "RccConfig.h"
 #include "stm32f446xx.h"
 #include "USART.h"
@@ -22,6 +23,7 @@
 #include "rotary_encoder.h"
 #include "RccConfig.h"
 #include "ILI9341.h"
+#include "ds3231.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -59,15 +61,6 @@ typedef enum {
     RTC_INPUT_DONE
 } RTC_InputState_t;
 
-typedef struct {
-    uint16_t year;
-    uint8_t month;
-    uint8_t day;
-    uint8_t hour;
-    uint8_t minute;
-    uint8_t second;
-} DateTime_t;
-
 char menu_options[3][100] = {
   "Read EEPROM",
   "Write to EEPROM",
@@ -75,8 +68,11 @@ char menu_options[3][100] = {
 };
 
 volatile uint32_t encoder_position = 0; // Global variable to track the encoder position
+bool menu_dirty = true;
+uint32_t last_encoder_position = 0; // Store the previous encoder position
 
 /******************** FUNCTION PROTOTYPES ********************/
+uint8_t select_rtc_field(Button_t *btn, uint16_t curr_x, uint16_t curr_y, uint8_t min, uint8_t max);
 void draw_menu(uint8_t selection);
 void EXTI9_5_IRQHandler(void);
 
@@ -89,6 +85,7 @@ int main(void)
   init_encoder();
   SysClockConfig();
   Display_Init();
+  I2C_init();
   Rotate_Display(3);
 
   AppState_t app_state = STATE_MENU;
@@ -98,12 +95,9 @@ int main(void)
   Button_t button1;
   Button_Init(&button1, GPIOC, 7, true, BUTTON_DEBOUNCE_MS);
 
-  uint32_t last_encoder_position = 0; // Store the previous encoder position
-
   char status_data[100];
 
-  // Flags
-  bool menu_dirty = true;
+  
 
   while (1)
   {
@@ -121,7 +115,7 @@ int main(void)
           last_encoder_position = current_position;
 
           // Calculate new selection
-          int32_t new_selection = (int32_t)selected_option + delta;
+          int32_t new_selection = (int32_t)selected_option - delta;
 
           // Clamp selection to valid menu range
           if (new_selection < 0)
@@ -190,14 +184,122 @@ int main(void)
 
         // Prompt for RTC values
         // Write to RTC
-        strcpy(status_data, "WRITE RTC   ");
 
+        DateTime rtc_entry;
+        uint16_t curr_x;
+
+        char curr_entry[50];
+
+        bool rtc_entry_complete = false;
+
+        
+        
+        while (!rtc_entry_complete) {
+          switch (rtc_input_state) {
+
+            case RTC_INPUT_MONTH:
+
+              curr_x = 144;
+              sprintf(curr_entry, "Enter Date:   /DD/YYYY");
+              DrawStringS(30, 150, curr_entry, RED, WHITE, 2);
+              DrawStringS(30 + curr_x, 150, "01", WHITE, RED, 2);
+
+              rtc_entry.month = select_rtc_field(&button1, curr_x, 150, 1, 12);
+
+              rtc_input_state = RTC_INPUT_DAY;
+
+              break;
+
+            case RTC_INPUT_DAY:
+
+              // Lookup table for max day
+              uint8_t max_day = (uint8_t[]){31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}[rtc_entry.month - 1];
+
+              curr_x = 180;
+              sprintf(curr_entry, "Enter Date: %02d/  /YYYY", rtc_entry.month);
+              DrawStringS(30, 150, curr_entry, RED, WHITE, 2);
+              DrawStringS(30 + curr_x, 150, "01", WHITE, RED, 2);
+
+              rtc_entry.day = select_rtc_field(&button1, curr_x, 150, 1, max_day);
+
+              rtc_input_state = RTC_INPUT_YEAR;
+
+              break;
+            
+            case RTC_INPUT_YEAR:
+
+              curr_x = 216;
+              sprintf(curr_entry, "Enter Date: %02d/%02d/20  ", rtc_entry.month, rtc_entry.day);
+              DrawStringS(30, 150, curr_entry, RED, WHITE, 2);
+
+              // Subtract 36 from curr_x here to highlight preceding '20'
+              DrawStringS(30 + curr_x, 150, "2000", WHITE, RED, 2);
+
+              rtc_entry.year = select_rtc_field(&button1, curr_x + 24, 150, 0, 99);
+
+              // De-select entry before next row
+              sprintf(curr_entry, "Enter Date: %02d/%02d/20%02d  ", rtc_entry.month, rtc_entry.day, rtc_entry.year);
+              DrawStringS(30, 150, curr_entry, RED, WHITE, 2);
+
+              rtc_input_state = RTC_INPUT_HOUR;
+
+              break;
+            
+            case RTC_INPUT_HOUR:
+
+              curr_x = 144;
+            
+              sprintf(curr_entry, "Enter Time:   :MM:SS");
+              DrawStringS(30, 180, curr_entry, RED, WHITE, 2);
+              DrawStringS(30 + curr_x, 180, "00", WHITE, RED, 2);
+
+              rtc_entry.hours = select_rtc_field(&button1, curr_x, 180, 0, 23);
+
+              rtc_input_state = RTC_INPUT_MINUTE;
+
+              break;
+            
+            case RTC_INPUT_MINUTE:
+
+              curr_x = 180;
+              sprintf(curr_entry, "Enter Time: %02d:  :SS", rtc_entry.hours);
+              DrawStringS(30, 180, curr_entry, RED, WHITE, 2);
+              DrawStringS(30 + curr_x, 180, "00", WHITE, RED, 2);
+
+              rtc_entry.minutes = select_rtc_field(&button1, curr_x, 180, 0, 60);
+
+              rtc_input_state = RTC_INPUT_SECOND;
+
+              break;
+
+            case RTC_INPUT_SECOND:
+
+              curr_x = 216;
+              sprintf(curr_entry, "Enter Time: %02d:%02d:  ", rtc_entry.hours, rtc_entry.minutes);
+              DrawStringS(30, 180, curr_entry, RED, WHITE, 2);
+              DrawStringS(30 + curr_x, 180, "00", WHITE, RED, 2);
+
+              rtc_entry.seconds = select_rtc_field(&button1, curr_x, 180, 0, 60);
+
+              rtc_input_state = RTC_INPUT_MONTH;  // Set it up for next time
+              rtc_entry_complete = true;
+              break;
+            
+              default: 
+                break;
+          } 
+        }
+
+        set_datetime(rtc_entry);
+
+        sprintf(status_data, "RTC Write Successful.");
         app_state = STATE_DISPLAY_RESULT;
         break;
 
 
       case STATE_DISPLAY_RESULT:
 
+        Fill_Rect(30, 150, 290, 90, WHITE);
         DrawStringS(30, 150, status_data, RED, WHITE, 2);
 
         app_state = STATE_MENU;
@@ -207,6 +309,8 @@ int main(void)
 
       case STATE_ERROR:
 
+        Fill_Screen(RED);
+        DrawStringS(30, 30, "Error Occurred. Press Button.", WHITE, RED, 2);
         if (Button_WasPressed(&button1)) {
           app_state = STATE_MENU;
           menu_dirty = true;
@@ -237,6 +341,43 @@ void draw_menu(uint8_t selection) {
     }
     
   }
+}
+
+uint8_t select_rtc_field(Button_t *btn, uint16_t curr_x, uint16_t curr_y, uint8_t min, uint8_t max) {
+  uint8_t user_selection = min;
+  char display_curr[8];
+
+  while (1) {
+    Button_Update(btn, millis());
+    int32_t current_position = encoder_position;
+    int32_t delta = current_position - last_encoder_position;
+    
+
+    if (delta != 0) {
+      last_encoder_position = current_position;
+
+      user_selection = MAX(min, MIN(max, user_selection + delta));
+      sprintf(display_curr, "%02d", user_selection);
+      menu_dirty = true;
+    }
+
+    if (menu_dirty) {
+      DrawStringS(30 + curr_x, curr_y, display_curr, WHITE, RED, 2);
+      menu_dirty = false;
+    }
+
+    if (Button_WasPressed(btn)) {
+      break;
+    }
+  }
+
+  return user_selection;
+}
+
+void write_datetime_eeprom(DateTime dt) {
+  static uint8_t index = 0;
+
+
 }
 
 

@@ -461,6 +461,7 @@ void DrawStringS(uint16_t x, uint16_t y, char *str, uint16_t textColor, uint16_t
 
         x += 6 * size;  // (5 pixels wide + 1 pixel spacing) * size
         str++;  // Increment pointer
+
     }
 }
 
