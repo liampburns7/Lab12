@@ -1,6 +1,6 @@
 #include "I2C.h"
 
-void I2C_init(void)
+void I2C1_init(void)
 {
     RCC->AHB1ENR |= 2;              
 

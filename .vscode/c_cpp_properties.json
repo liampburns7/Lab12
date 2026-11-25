@@ -6,7 +6,13 @@
             "compilerPath": "arm-none-eabi-gcc",
             "intelliSenseMode": "${default}",
             "cStandard": "c11",
-            "cppStandard": "c++14"
+            "cppStandard": "c++14",
+            "includePath": [
+                "${default}",
+                "${workspaceFolder}/Inc",
+                "${workspaceFolder}/Drivers/CMSIS/Device/ST/STM32F4xx/Include",
+                "${workspaceFolder}/Drivers/CMSIS/Include"
+            ]
         }
     ],
     "version": 4

@@ -8,7 +8,7 @@
 
 #include "stm32f446xx.h"
 
-void I2C_init(void);
+void I2C1_init(void);
 void I2C1_generateStart(void);
 void I2C1_generateStop(void);
 void I2C1_setACK(void);

@@ -16,6 +16,7 @@
 
 #include "I2C.h"
 #include "RccConfig.h"
+#include "24C02C.h"
 #include "stm32f446xx.h"
 #include "USART.h"
 #include "systick.h"
@@ -76,6 +77,8 @@ uint8_t select_rtc_field(Button_t *btn, uint16_t curr_x, uint16_t curr_y, uint8_
 void draw_menu(uint8_t selection);
 void EXTI9_5_IRQHandler(void);
 
+bool I2C1_probe(uint8_t saddr);
+
 /******************** MAIN ********************/
 
 int main(void)
@@ -85,7 +88,8 @@ int main(void)
   init_encoder();
   SysClockConfig();
   Display_Init();
-  I2C_init();
+  I2C1_init();
+  USART_Init();
   Rotate_Display(3);
 
   AppState_t app_state = STATE_MENU;
@@ -95,8 +99,20 @@ int main(void)
   Button_t button1;
   Button_Init(&button1, GPIOC, 7, true, BUTTON_DEBOUNCE_MS);
 
+  uint8_t write_index = 0;
+  uint8_t read_index = 0;
+
   char status_data[100];
 
+  for (uint8_t addr = 0x50; addr <= 0x57; addr++) {
+    char str[50];
+
+    sprintf(str, "0x%02X: %s\r\n", addr,
+            I2C1_probe(addr) ? "ACK" : "NACK");
+
+    USART2_write(str);
+  }
+  __NOP();
   
 
   while (1)
@@ -172,9 +188,32 @@ int main(void)
 
       case STATE_EEPROM_WRITE:
 
-        // Read current RTC date/time
-        // Write values to EEPROM
-        strcpy(status_data, "WRITE EEPROM");
+        // Get current datetime info from RTC
+        DateTime temp;
+        get_datetime(&temp);
+        char entry_data[100];
+
+        // Distinguish even and odd entries
+        if (write_index % 2) {
+          // Write time
+          uint8_t time_data[] = {temp.hours, temp.minutes, temp.seconds};
+          write_24C02C(write_index * 4, time_data, sizeof(time_data));
+
+          sprintf(entry_data, "Entry %d: %02d:%02d:%02d", write_index + 1, temp.hours, temp.minutes, temp.seconds);
+          DrawStringS(30, 150, entry_data, RED, WHITE, 2);
+        } else {
+          // Write date
+          uint8_t date_data[] = {temp.month, temp.day, temp.year};
+          write_24C02C(write_index * 4, date_data, sizeof(date_data));
+
+          sprintf(entry_data, "Entry %d: %02d/%02d/%02d", write_index + 1, temp.month, temp.day, temp.year);
+          DrawStringS(30, 150, entry_data, RED, WHITE, 2);
+        }
+
+        // Increment current entry (0-based), wrap after 5
+        write_index = (write_index + 1) % 6;
+
+        strcpy(status_data, "Written to EEPROM");
 
         app_state = STATE_DISPLAY_RESULT;
         break;
@@ -300,7 +339,7 @@ int main(void)
       case STATE_DISPLAY_RESULT:
 
         Fill_Rect(30, 150, 290, 90, WHITE);
-        DrawStringS(30, 150, status_data, RED, WHITE, 2);
+        DrawStringS(30, 180, status_data, RED, WHITE, 2);
 
         app_state = STATE_MENU;
 
@@ -374,10 +413,27 @@ uint8_t select_rtc_field(Button_t *btn, uint16_t curr_x, uint16_t curr_y, uint8_
   return user_selection;
 }
 
-void write_datetime_eeprom(DateTime dt) {
-  static uint8_t index = 0;
+bool I2C1_probe(uint8_t saddr)
+{
+    while (I2C1->SR2 & I2C_SR2_BUSY);
 
+    I2C1_generateStart();
 
+    I2C1->DR = (saddr << 1);
+
+    while (!(I2C1->SR1 & (I2C_SR1_ADDR | I2C_SR1_AF)));
+
+    bool ack = (I2C1->SR1 & I2C_SR1_ADDR) != 0;
+
+    if (ack) {
+        I2C1_clearADDR();
+        I2C1_generateStop();
+    } else {
+        I2C1_generateStop();
+        I2C1->SR1 &= ~I2C_SR1_AF;
+    }
+
+    return ack;
 }
 
 
@@ -404,3 +460,4 @@ void EXTI9_5_IRQHandler(void) {
     encoder_position += get_encoder_step();
   }
 }
+
