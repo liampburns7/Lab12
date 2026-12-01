@@ -77,8 +77,6 @@ uint8_t select_rtc_field(Button_t *btn, uint16_t curr_x, uint16_t curr_y, uint8_
 void draw_menu(uint8_t selection);
 void EXTI9_5_IRQHandler(void);
 
-bool I2C1_probe(uint8_t saddr);
-
 /******************** MAIN ********************/
 
 int main(void)
@@ -103,17 +101,6 @@ int main(void)
   uint8_t read_index = 0;
 
   char status_data[100];
-
-  for (uint8_t addr = 0x50; addr <= 0x57; addr++) {
-    char str[50];
-
-    sprintf(str, "0x%02X: %s\r\n", addr,
-            I2C1_probe(addr) ? "ACK" : "NACK");
-
-    USART2_write(str);
-  }
-  __NOP();
-  
 
   while (1)
   {
@@ -179,8 +166,23 @@ int main(void)
       case STATE_EEPROM_READ:
 
         // Read data from EEPROM
-        // Store data for LCD display
-        strcpy(status_data, "READ EEPROM ");
+        uint8_t temp_read_data[3];
+        char read_str[100];
+        
+        read_24C02C(read_index * 4, &temp_read_data, sizeof(temp_read_data));
+
+        if (read_index % 2) {
+          sprintf(read_str, "Entry %d: %02d:%02d:%02d", read_index + 1, temp_read_data[0], temp_read_data[1], temp_read_data[2]);
+        } else {
+          sprintf(read_str, "Entry %d: %02d/%02d/%02d", read_index + 1, temp_read_data[0], temp_read_data[1], temp_read_data[2]);
+        }
+        
+        DrawStringS(30, 150, read_str, RED, WHITE, 2);
+
+        // Increment current entry (0-based), wrap after 5
+        read_index = (read_index + 1) % 6;
+
+        strcpy(status_data, "Read From EEPROM    ");
 
         app_state = STATE_DISPLAY_RESULT;
         break;
@@ -189,31 +191,31 @@ int main(void)
       case STATE_EEPROM_WRITE:
 
         // Get current datetime info from RTC
-        DateTime temp;
-        get_datetime(&temp);
-        char entry_data[100];
+        DateTime temp_write_data;
+        get_datetime(&temp_write_data);
+        char entry_str[100];
 
         // Distinguish even and odd entries
         if (write_index % 2) {
           // Write time
-          uint8_t time_data[] = {temp.hours, temp.minutes, temp.seconds};
+          uint8_t time_data[] = {temp_write_data.hours, temp_write_data.minutes, temp_write_data.seconds};
           write_24C02C(write_index * 4, time_data, sizeof(time_data));
 
-          sprintf(entry_data, "Entry %d: %02d:%02d:%02d", write_index + 1, temp.hours, temp.minutes, temp.seconds);
-          DrawStringS(30, 150, entry_data, RED, WHITE, 2);
+          sprintf(entry_str, "Entry %d: %02d:%02d:%02d", write_index + 1, temp_write_data.hours, temp_write_data.minutes, temp_write_data.seconds);
+          DrawStringS(30, 150, entry_str, RED, WHITE, 2);
         } else {
           // Write date
-          uint8_t date_data[] = {temp.month, temp.day, temp.year};
+          uint8_t date_data[] = {temp_write_data.month, temp_write_data.day, temp_write_data.year};
           write_24C02C(write_index * 4, date_data, sizeof(date_data));
 
-          sprintf(entry_data, "Entry %d: %02d/%02d/%02d", write_index + 1, temp.month, temp.day, temp.year);
-          DrawStringS(30, 150, entry_data, RED, WHITE, 2);
+          sprintf(entry_str, "Entry %d: %02d/%02d/%02d", write_index + 1, temp_write_data.month, temp_write_data.day, temp_write_data.year);
+          DrawStringS(30, 150, entry_str, RED, WHITE, 2);
         }
 
         // Increment current entry (0-based), wrap after 5
         write_index = (write_index + 1) % 6;
 
-        strcpy(status_data, "Written to EEPROM");
+        strcpy(status_data, "Written to EEPROM      ");
 
         app_state = STATE_DISPLAY_RESULT;
         break;
@@ -231,8 +233,6 @@ int main(void)
 
         bool rtc_entry_complete = false;
 
-        
-        
         while (!rtc_entry_complete) {
           switch (rtc_input_state) {
 
@@ -331,6 +331,8 @@ int main(void)
 
         set_datetime(rtc_entry);
 
+        Fill_Rect(30, 150, 290, 90, WHITE);
+
         sprintf(status_data, "RTC Write Successful.");
         app_state = STATE_DISPLAY_RESULT;
         break;
@@ -338,7 +340,6 @@ int main(void)
 
       case STATE_DISPLAY_RESULT:
 
-        Fill_Rect(30, 150, 290, 90, WHITE);
         DrawStringS(30, 180, status_data, RED, WHITE, 2);
 
         app_state = STATE_MENU;
@@ -412,30 +413,6 @@ uint8_t select_rtc_field(Button_t *btn, uint16_t curr_x, uint16_t curr_y, uint8_
 
   return user_selection;
 }
-
-bool I2C1_probe(uint8_t saddr)
-{
-    while (I2C1->SR2 & I2C_SR2_BUSY);
-
-    I2C1_generateStart();
-
-    I2C1->DR = (saddr << 1);
-
-    while (!(I2C1->SR1 & (I2C_SR1_ADDR | I2C_SR1_AF)));
-
-    bool ack = (I2C1->SR1 & I2C_SR1_ADDR) != 0;
-
-    if (ack) {
-        I2C1_clearADDR();
-        I2C1_generateStop();
-    } else {
-        I2C1_generateStop();
-        I2C1->SR1 &= ~I2C_SR1_AF;
-    }
-
-    return ack;
-}
-
 
 /******************** INTERRUPT EVENT HANDLERS ********************/
 
